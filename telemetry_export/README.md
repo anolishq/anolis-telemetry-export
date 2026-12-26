@@ -133,6 +133,7 @@ script scopes the manifest to the runtime named by the `run_id`'s prefix
     "ended_at_epoch_ms": 1711933200000,   // null => open run, exports up to "now"
     "polling_interval_ms": 2000,
     "runtime_names": ["bioreactor-telemetry"],
+    "label": "campaign-A",                // optional: the region's name
     "tag_scope": { "provider_ids": ["bread0"], "device_ids": ["rlht0"], "signal_ids": [] },
     "markers": [ { "sequence": 4, "category": "annotation", "type": "sample",
                    "occurred_at_epoch_ms": 1711931400000, "payload": { "volume_ml": 5 } } ]
@@ -174,6 +175,10 @@ Semantics (anolishq/anolis-telemetry-export#31):
   non-empty `tag_scope` to bound the pre-window lookback (`max_span_seconds`).
 * **Markers** render as **Grafana annotation regions** (the run window) + point
   annotations (markers / lifecycle events). See `grafana/README.md`.
+* **`run.label`** names the run's Grafana region, and the run's `run_id` names
+  it when there is no label. A manifest written before 0.3.0 calls it
+  `experiment_label`, the runtime's old name, and is still read.
+  `manifest.run.label` carries it into the export.
 * **`run.schema_version`** must be a version this exporter reads: `1` today.
   Omitted, it is `1`; any other value returns `400 invalid_argument` naming the
   supported versions. `manifest.run.schema_version` records the version used.

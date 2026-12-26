@@ -27,7 +27,7 @@ def _manifest_body(**overrides):
         "polling_interval_ms": 2000,
         "runtime_names": ["bioreactor-telemetry"],
         "runtime_version": "0.1.24",
-        "experiment_label": "campaign-A",
+        "label": "campaign-A",
         "tag_scope": {"provider_ids": ["bread0"], "device_ids": ["rlht0"], "signal_ids": []},
         "markers": [
             {"sequence": 1, "category": "run_opened", "type": "", "occurred_at_epoch_ms": 1_711_929_600_000},
@@ -181,6 +181,26 @@ def test_build_run_annotations_region_plus_markers():
     assert "isRegion" not in sample
 
 
+def test_a_manifest_from_before_the_rename_still_gives_its_label():
+    body = _manifest_body()
+    body["experiment_label"] = body.pop("label")
+    run = parse_run_manifest(body)
+    assert run.label == "campaign-A"
+    assert run_provenance(run, resolved_end_epoch_ms=1_711_933_200_000)["label"] == "campaign-A"
+
+
+def test_label_wins_over_the_old_name_when_both_are_present():
+    run = parse_run_manifest(_manifest_body(experiment_label="old"))
+    assert run.label == "campaign-A"
+
+
+def test_provenance_writes_label_and_not_the_old_name():
+    run = parse_run_manifest(_manifest_body())
+    prov = run_provenance(run, resolved_end_epoch_ms=1_711_933_200_000)
+    assert prov["label"] == "campaign-A"
+    assert "experiment_label" not in prov
+
+
 def test_run_provenance_carries_polling_interval_for_boundary_fuzz():
     run = parse_run_manifest(_manifest_body())
     assert run.ended_at_epoch_ms is not None
@@ -223,7 +243,7 @@ def _stub_runtime(monkeypatch: pytest.MonkeyPatch, module, run_id: str) -> None:
                 "ended_at_epoch_ms": 1_711_933_200_000,
                 "polling_interval_ms": 500,
                 "runtime_version": "0.1.55",
-                "experiment_label": "",
+                "label": "",
                 "tag_scope": {"provider_ids": ["sim0"], "device_ids": [], "signal_ids": []},
             }
         },
@@ -240,6 +260,37 @@ def test_fetch_run_manifest_scopes_to_the_runtime_named_in_the_run_id(monkeypatc
     manifest = module.build_manifest("http://127.0.0.1:8080", run_id, None)
 
     assert manifest["runtime_names"] == ["bench-a"]
+
+
+def test_fetch_run_manifest_writes_the_runtime_label(monkeypatch: pytest.MonkeyPatch):
+    module = _load_fetch_run_manifest()
+    run_id = "bench-a-01J9ZQ4Y7K3M8N2P5R6S7T8V9W"
+    _stub_runtime(monkeypatch, module, run_id)
+
+    manifest = module.build_manifest("http://127.0.0.1:8080", run_id, None)
+    assert manifest["label"] == ""
+    assert "experiment_label" not in manifest
+
+
+def test_fetch_run_manifest_reads_the_label_from_a_runtime_before_0_9(monkeypatch: pytest.MonkeyPatch):
+    module = _load_fetch_run_manifest()
+    run_id = "bench-a-01J9ZQ4Y7K3M8N2P5R6S7T8V9W"
+    _stub_runtime(monkeypatch, module, run_id)
+    original = module._get_json
+
+    def old_runtime(base, path, token, **kw):
+        body = original(base, path, token, **kw)
+        if "run" in body and isinstance(body["run"], dict) and "label" in body["run"]:
+            run = dict(body["run"])
+            run["experiment_label"] = "from-0.8"
+            del run["label"]
+            return {**body, "run": run}
+        return body
+
+    monkeypatch.setattr(module, "_get_json", old_runtime)
+    manifest = module.build_manifest("http://127.0.0.1:8080", run_id, None)
+    assert manifest["label"] == "from-0.8"
+    assert "experiment_label" not in manifest
 
 
 def test_fetch_run_manifest_refuses_an_unscoped_manifest(monkeypatch: pytest.MonkeyPatch):

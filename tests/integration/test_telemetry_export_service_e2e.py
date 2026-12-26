@@ -359,7 +359,7 @@ def test_run_export_e2e(
         "polling_interval_ms": 2000,
         "runtime_names": ["e2e-runtime"],
         "runtime_version": "0.1.24",
-        "experiment_label": "e2e-campaign",
+        "label": "e2e-campaign",
         "tag_scope": {"provider_ids": ["bread0"], "device_ids": [], "signal_ids": []},
         "markers": [
             {"sequence": 1, "category": "run_opened", "type": "", "occurred_at_epoch_ms": run_start},
