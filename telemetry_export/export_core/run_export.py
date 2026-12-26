@@ -63,7 +63,7 @@ class RunManifest:
     signal_ids: list[str]
     markers: list[RunMarker]
     runtime_version: str | None = None
-    experiment_label: str | None = None
+    label: str | None = None
     automation_version: dict[str, Any] | None = None
     schema_version: int = RUN_MANIFEST_SCHEMA_VERSION
 
@@ -181,10 +181,20 @@ def parse_run_manifest(value: Any) -> RunManifest:
         signal_ids=_string_list(tag_scope.get("signal_ids"), "run.tag_scope.signal_ids"),
         markers=_parse_markers(value.get("markers")),
         runtime_version=value.get("runtime_version") if isinstance(value.get("runtime_version"), str) else None,
-        experiment_label=value.get("experiment_label") if isinstance(value.get("experiment_label"), str) else None,
+        label=_run_label(value),
         automation_version=automation_version,
         schema_version=schema_version,
     )
+
+
+def _run_label(value: dict[str, Any]) -> str | None:
+    """The run's label. A manifest written before anolis-telemetry-export 0.3.0
+    names it `experiment_label`, the runtime's old name for it, and stays readable."""
+    for key in ("label", "experiment_label"):
+        text = value.get(key)
+        if isinstance(text, str):
+            return text
+    return None
 
 
 def build_signals_request_from_run(
@@ -226,7 +236,7 @@ def run_provenance(run: RunManifest, *, resolved_end_epoch_ms: int) -> dict[str,
     return {
         "schema_version": run.schema_version,
         "run_id": run.run_id,
-        "experiment_label": run.experiment_label,
+        "label": run.label,
         "started_at_epoch_ms": run.started_at_epoch_ms,
         "ended_at_epoch_ms": run.ended_at_epoch_ms,
         "resolved_end_epoch_ms": resolved_end_epoch_ms,
@@ -255,7 +265,7 @@ def build_run_annotations(run: RunManifest, *, resolved_end_epoch_ms: int) -> li
     """Grafana-shaped annotations: the run window as a region + each marker as a
     point annotation. Timestamps are epoch ms (Grafana's native unit). Post these
     to Grafana's `POST /api/annotations` (see scripts/push-grafana-annotations.py)."""
-    region_text = run.experiment_label or run.run_id
+    region_text = run.label or run.run_id
     annotations: list[dict[str, Any]] = [
         {
             "time": run.started_at_epoch_ms,
