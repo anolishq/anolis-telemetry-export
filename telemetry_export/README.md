@@ -133,7 +133,7 @@ script scopes the manifest to the runtime named by the `run_id`'s prefix
     "ended_at_epoch_ms": 1711933200000,   // null => open run, exports up to "now"
     "polling_interval_ms": 2000,
     "runtime_names": ["bioreactor-telemetry"],
-    "label": "campaign-A",                 // optional; names the Grafana region
+    "label": "campaign-A",                // optional: the region's name
     "tag_scope": { "provider_ids": ["bread0"], "device_ids": ["rlht0"], "signal_ids": [] },
     "markers": [ { "sequence": 4, "category": "annotation", "type": "sample",
                    "occurred_at_epoch_ms": 1711931400000, "payload": { "volume_ml": 5 } } ]
