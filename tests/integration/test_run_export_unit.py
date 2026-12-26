@@ -272,6 +272,27 @@ def test_fetch_run_manifest_writes_the_runtime_label(monkeypatch: pytest.MonkeyP
     assert "experiment_label" not in manifest
 
 
+def test_fetch_run_manifest_reads_the_label_from_a_runtime_before_0_9(monkeypatch: pytest.MonkeyPatch):
+    module = _load_fetch_run_manifest()
+    run_id = "bench-a-01J9ZQ4Y7K3M8N2P5R6S7T8V9W"
+    _stub_runtime(monkeypatch, module, run_id)
+    original = module._get_json
+
+    def old_runtime(base, path, token, **kw):
+        body = original(base, path, token, **kw)
+        if "run" in body and isinstance(body["run"], dict) and "label" in body["run"]:
+            run = dict(body["run"])
+            run["experiment_label"] = "from-0.8"
+            del run["label"]
+            return {**body, "run": run}
+        return body
+
+    monkeypatch.setattr(module, "_get_json", old_runtime)
+    manifest = module.build_manifest("http://127.0.0.1:8080", run_id, None)
+    assert manifest["label"] == "from-0.8"
+    assert "experiment_label" not in manifest
+
+
 def test_fetch_run_manifest_refuses_an_unscoped_manifest(monkeypatch: pytest.MonkeyPatch):
     module = _load_fetch_run_manifest()
     run_id = "not-a-minted-run-id"

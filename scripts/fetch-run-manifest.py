@@ -112,7 +112,8 @@ def build_manifest(base_url: str, run_id: str, token: str | None, runtime_name: 
         "polling_interval_ms": run.get("polling_interval_ms", 0),
         "runtime_names": [runtime_name],
         "runtime_version": run.get("runtime_version"),
-        "label": run.get("label"),
+        # A runtime before 0.9.0 sends only experiment_label.
+        "label": run.get("label", run.get("experiment_label")),
         "automation_version": run.get("automation_version"),
         "tag_scope": {
             "provider_ids": tag_scope.get("provider_ids", []),
