@@ -265,7 +265,7 @@ def test_build_flux_query_downsample_snapshot():
     assert flux == expected
 
 
-def test_execute_query_enforces_auth_and_row_limit(monkeypatch: pytest.MonkeyPatch):
+def test_execute_spooled_query_enforces_row_limit(monkeypatch: pytest.MonkeyPatch):
     module = _load_module()
     cfg = _test_config(module)
     svc = module.ExportService(cfg)
@@ -292,7 +292,7 @@ def test_execute_query_enforces_auth_and_row_limit(monkeypatch: pytest.MonkeyPat
     )
     strict_svc = module.ExportService(strict_cfg)
 
-    monkeypatch.setattr(module, "influx_query_csv", lambda _cfg, _query: _sample_csv_rows())
+    monkeypatch.setattr(module, "influx_query_csv_stream", lambda _cfg, _query: _Stream(_sample_csv_rows().split("\n")))
 
     request = {
         "time_range": {"start": "2026-04-01T00:00:00Z", "end": "2026-04-01T00:10:00Z"},
@@ -301,13 +301,13 @@ def test_execute_query_enforces_auth_and_row_limit(monkeypatch: pytest.MonkeyPat
     }
 
     with pytest.raises(module.ApiError) as limit_exc:
-        strict_svc.execute_query(request)
+        strict_svc.execute_spooled_query(request)
 
     assert limit_exc.value.status == 413
     assert limit_exc.value.code == "limit_exceeded"
 
 
-def test_execute_query_enforces_selector_scope(monkeypatch: pytest.MonkeyPatch):
+def test_execute_spooled_query_enforces_selector_scope(monkeypatch: pytest.MonkeyPatch):
     module = _load_module()
     cfg = _test_config(module)
 
@@ -325,7 +325,7 @@ def test_execute_query_enforces_selector_scope(monkeypatch: pytest.MonkeyPatch):
     )
     scoped_svc = module.ExportService(scoped_cfg)
 
-    monkeypatch.setattr(module, "influx_query_csv", lambda _cfg, _query: _sample_csv_rows())
+    monkeypatch.setattr(module, "influx_query_csv_stream", lambda _cfg, _query: _Stream(_sample_csv_rows().split("\n")))
 
     request = {
         "time_range": {"start": "2026-04-01T00:00:00Z", "end": "2026-04-01T00:10:00Z"},
@@ -335,13 +335,13 @@ def test_execute_query_enforces_selector_scope(monkeypatch: pytest.MonkeyPatch):
     }
 
     with pytest.raises(module.ApiError) as scope_exc:
-        scoped_svc.execute_query(request)
+        scoped_svc.execute_spooled_query(request)
 
     assert scope_exc.value.status == 403
     assert scope_exc.value.code == "permission_denied"
 
 
-def test_execute_query_enforces_runtime_scope(monkeypatch: pytest.MonkeyPatch):
+def test_execute_spooled_query_enforces_runtime_scope(monkeypatch: pytest.MonkeyPatch):
     module = _load_module()
     cfg = _test_config(module)
 
@@ -359,7 +359,7 @@ def test_execute_query_enforces_runtime_scope(monkeypatch: pytest.MonkeyPatch):
     )
     scoped_svc = module.ExportService(scoped_cfg)
 
-    monkeypatch.setattr(module, "influx_query_csv", lambda _cfg, _query: _sample_csv_rows())
+    monkeypatch.setattr(module, "influx_query_csv_stream", lambda _cfg, _query: _Stream(_sample_csv_rows().split("\n")))
 
     request = {
         "time_range": {"start": "2026-04-01T00:00:00Z", "end": "2026-04-01T00:10:00Z"},
@@ -369,35 +369,10 @@ def test_execute_query_enforces_runtime_scope(monkeypatch: pytest.MonkeyPatch):
     }
 
     with pytest.raises(module.ApiError) as scope_exc:
-        scoped_svc.execute_query(request)
+        scoped_svc.execute_spooled_query(request)
 
     assert scope_exc.value.status == 403
     assert scope_exc.value.code == "permission_denied"
-
-
-def test_execute_query_csv_payload_contains_manifest_and_request_trace(monkeypatch: pytest.MonkeyPatch):
-    module = _load_module()
-    cfg = _test_config(module)
-    svc = module.ExportService(cfg)
-
-    monkeypatch.setattr(module, "influx_query_csv", lambda _cfg, _query: _sample_csv_rows())
-
-    request = {
-        "time_range": {"start": "2026-04-01T00:00:00Z", "end": "2026-04-01T00:10:00Z"},
-        "selector": {"provider_ids": ["bread0"]},
-        "resolution": {"mode": "raw_event"},
-        "format": "csv",
-    }
-
-    status, payload = svc.execute_query(request, request_id="req-123", requester_id="operator-a")
-
-    assert status == 200
-    assert payload["format"] == "csv"
-    assert "csv_body" in payload
-    assert "runtime_name" in payload["csv_body"]
-    assert "tc1_temp" in payload["csv_body"]
-    assert payload["manifest"]["request_id"] == "req-123"
-    assert payload["manifest"]["requester_id"] == "operator-a"
 
 
 def test_manifest_store_applies_ttl_and_max_entries(monkeypatch: pytest.MonkeyPatch):
@@ -693,7 +668,7 @@ def test_influx_query_csv_stream_enables_raw_decode_content(monkeypatch: pytest.
     assert headers.get("Accept-Encoding") == "identity"
 
 
-def test_execute_csv_spooled_query_writes_temp_file_and_manifest(monkeypatch: pytest.MonkeyPatch):
+def test_execute_spooled_query_csv_writes_temp_file_and_manifest(monkeypatch: pytest.MonkeyPatch):
     module = _load_module()
     cfg = _test_config(module)
     svc = module.ExportService(cfg)
@@ -728,7 +703,7 @@ def test_execute_csv_spooled_query_writes_temp_file_and_manifest(monkeypatch: py
         "format": "csv",
     }
 
-    result = svc.execute_csv_spooled_query(request, request_id="req-spool", requester_id="operator-a")
+    result = svc.execute_spooled_query(request, request_id="req-spool", requester_id="operator-a")
     try:
         assert result.row_count == 2
         assert result.content_length > 0
@@ -745,30 +720,7 @@ def test_execute_csv_spooled_query_writes_temp_file_and_manifest(monkeypatch: py
         result.path.unlink(missing_ok=True)
 
 
-def test_execute_query_from_query_does_not_revalidate(monkeypatch: pytest.MonkeyPatch):
-    module = _load_module()
-    cfg = _test_config(module)
-    svc = module.ExportService(cfg)
-
-    request = {
-        "time_range": {"start": "2026-04-01T00:00:00Z", "end": "2026-04-01T00:10:00Z"},
-        "resolution": {"mode": "raw_event"},
-        "format": "json",
-    }
-    parsed = module.validate_query_request(request, cfg.limits)
-
-    monkeypatch.setattr(
-        module, "validate_query_request", lambda _body, _limits: (_ for _ in ()).throw(AssertionError())
-    )
-    monkeypatch.setattr(module, "influx_query_csv", lambda _cfg, _query: _sample_csv_rows())
-
-    status, payload = svc.execute_query_from_query(parsed, request_id="req-from-query", requester_id="operator-a")
-    assert status == 200
-    assert payload["format"] == "json"
-    assert payload["manifest"]["request_id"] == "req-from-query"
-
-
-def test_execute_csv_spooled_query_from_query_does_not_revalidate(monkeypatch: pytest.MonkeyPatch):
+def test_execute_spooled_query_from_query_does_not_revalidate(monkeypatch: pytest.MonkeyPatch):
     module = _load_module()
     cfg = _test_config(module)
     svc = module.ExportService(cfg)
@@ -802,7 +754,7 @@ def test_execute_csv_spooled_query_from_query_does_not_revalidate(monkeypatch: p
     )
     monkeypatch.setattr(module, "influx_query_csv_stream", lambda _cfg, _query: _FakeStreamResponse(fake_lines))
 
-    result = svc.execute_csv_spooled_query_from_query(parsed, request_id="req-spooled", requester_id="operator-a")
+    result = svc.execute_spooled_query_from_query(parsed, request_id="req-spooled", requester_id="operator-a")
     try:
         assert result.row_count == 1
         assert result.manifest["request_id"] == "req-spooled"
@@ -1248,19 +1200,14 @@ class _Stream:
 
 
 def _stub_influx(monkeypatch: pytest.MonkeyPatch, module, answer):
-    """Answer each streamed query with `answer(query)`'s CSV text; runs:export
-    must not use the buffered client (#99)."""
+    """Answer each streamed query with `answer(query)`'s CSV text."""
     streams = []
 
     def stream(_cfg, query):
         streams.append(_Stream(answer(query).split("\n")))
         return streams[-1]
 
-    def buffered(_cfg, _query):
-        raise AssertionError("runs:export used the buffered Influx client")
-
     monkeypatch.setattr(module, "influx_query_csv_stream", stream)
-    monkeypatch.setattr(module, "influx_query_csv", buffered)
     return streams
 
 

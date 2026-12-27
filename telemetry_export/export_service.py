@@ -27,7 +27,7 @@ from typing import Any
 
 from telemetry_export.export_core.config import load_config
 from telemetry_export.export_core.flux_builder import build_flux_query, build_seed_flux_query_from_plan
-from telemetry_export.export_core.influx_client import influx_query_csv, influx_query_csv_stream
+from telemetry_export.export_core.influx_client import influx_query_csv_stream
 from telemetry_export.export_core.models import (
     ApiError,
     AppConfig,
@@ -74,7 +74,6 @@ __all__ = [
     "ServerConfig",
     "SignalsQuery",
     "build_flux_query",
-    "influx_query_csv",
     "influx_query_csv_stream",
     "load_config",
     "normalize_row",
@@ -247,98 +246,6 @@ class ExportService:
                 "created_at_epoch": time.time(),
             }
             self._prune_manifests_locked()
-
-    def execute_query(
-        self,
-        request_body: Any,
-        *,
-        request_id: str = "unknown",
-        requester_id: str = "anonymous",
-    ) -> tuple[int, dict[str, Any]]:
-        query = validate_query_request(request_body, self.config.limits)
-        return self.execute_query_from_query(query, request_id=request_id, requester_id=requester_id)
-
-    def execute_query_from_query(
-        self,
-        query: SignalsQuery,
-        *,
-        request_id: str = "unknown",
-        requester_id: str = "anonymous",
-    ) -> tuple[int, dict[str, Any]]:
-        # Backward-compatible in-memory helper used by unit tests and direct callers.
-        self.enforce_scope(query)
-        flux_query = build_flux_query(query, self.config.influx.bucket)
-        csv_text = influx_query_csv(self.config, flux_query)
-        raw_rows = parse_influx_csv_rows(csv_text)
-
-        if len(raw_rows) > self.config.limits.max_rows:
-            raise ApiError(
-                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                "limit_exceeded",
-                f"row count exceeds max_rows={self.config.limits.max_rows}",
-            )
-
-        normalized_rows = normalize_rows(raw_rows, query.columns)
-        export_id = str(uuid.uuid4())
-        manifest = build_manifest(
-            query,
-            self.config,
-            row_count=len(normalized_rows),
-            export_id=export_id,
-            request_id=request_id,
-            requester_id=requester_id,
-        )
-        manifest_hash = compute_manifest_hash(manifest)
-        self._store_manifest(export_id, manifest, manifest_hash)
-
-        if query.fmt == "json":
-            payload = {
-                "status": "ok",
-                "dataset": "signals",
-                "format": "json",
-                "manifest": manifest,
-                "data": normalized_rows,
-            }
-            encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-            if len(encoded) > self.config.limits.max_response_bytes:
-                raise ApiError(
-                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                    "limit_exceeded",
-                    f"response exceeds max_response_bytes={self.config.limits.max_response_bytes}",
-                )
-            return HTTPStatus.OK, payload
-
-        if query.fmt == "ndjson":
-            ndjson_body = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in normalized_rows)
-            if len(ndjson_body.encode("utf-8")) > self.config.limits.max_response_bytes:
-                raise ApiError(
-                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                    "limit_exceeded",
-                    f"response exceeds max_response_bytes={self.config.limits.max_response_bytes}",
-                )
-            return HTTPStatus.OK, {
-                "status": "ok",
-                "dataset": "signals",
-                "format": "ndjson",
-                "manifest": manifest,
-                "ndjson_body": ndjson_body,
-            }
-
-        csv_body = render_csv(normalized_rows, query.columns)
-        if len(csv_body.encode("utf-8")) > self.config.limits.max_response_bytes:
-            raise ApiError(
-                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                "limit_exceeded",
-                f"response exceeds max_response_bytes={self.config.limits.max_response_bytes}",
-            )
-
-        return HTTPStatus.OK, {
-            "status": "ok",
-            "dataset": "signals",
-            "format": "csv",
-            "manifest": manifest,
-            "csv_body": csv_body,
-        }
 
     def _stream_influx_rows(self, flux_query: str) -> Any:
         """Rows of a streamed Influx query, read one at a time."""
@@ -679,39 +586,6 @@ class ExportService:
             except Exception:
                 pass
             raise
-
-    # Backward-compatible aliases kept for existing tests/callers.
-    def execute_csv_spooled_query(
-        self,
-        request_body: Any,
-        *,
-        request_id: str = "unknown",
-        requester_id: str = "anonymous",
-    ) -> SpoolResult:
-        result = self.execute_spooled_query(
-            request_body,
-            request_id=request_id,
-            requester_id=requester_id,
-        )
-        if result.fmt != "csv":
-            raise ApiError(HTTPStatus.BAD_REQUEST, "invalid_argument", "format must be csv")
-        return result
-
-    def execute_csv_spooled_query_from_query(
-        self,
-        query: SignalsQuery,
-        *,
-        request_id: str = "unknown",
-        requester_id: str = "anonymous",
-    ) -> SpoolResult:
-        result = self.execute_spooled_query_from_query(
-            query,
-            request_id=request_id,
-            requester_id=requester_id,
-        )
-        if result.fmt != "csv":
-            raise ApiError(HTTPStatus.BAD_REQUEST, "invalid_argument", "format must be csv")
-        return result
 
 
 class ExportRequestHandler(BaseHTTPRequestHandler):
