@@ -208,6 +208,6 @@ jobs:
       - name: Evaluate job results
         run: |
           echo "Job results: ${{ toJSON(needs.*.result) }}"
-      - uses: anolishq/.github/.github/actions/require-needs-passed@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3
+      - uses: anolishq/.github/.github/actions/require-needs-passed@d6a4ef6b37d19bf0b2a3e23db505014ed21b74f1 # v3
         with:
           results: ${{ join(needs.*.result, ' ') }}
